@@ -113,13 +113,15 @@ export default class WeatherAlerts {
                 continue;
             }
             usedSourceAlertIndexes.add(sourceAlertIndex);
-            WeatherAlerts.#FillAlert(appleAlert, from[sourceAlertIndex], appleAlertIndex, sourceAlertIndex);
+            // 同序号兜底不算内容匹配，不能据此改写 Apple 已有的签发单位。
+            const contentMatched = WeatherAlerts.#ScoreSourceAlert(appleAlert, from[sourceAlertIndex]) >= 30;
+            WeatherAlerts.#FillAlert(appleAlert, from[sourceAlertIndex], appleAlertIndex, sourceAlertIndex, contentMatched);
         }
 
         return to;
     }
 
-    static #FillAlert(appleAlert, sourceAlert, appleAlertIndex, sourceAlertIndex) {
+    static #FillAlert(appleAlert, sourceAlert, appleAlertIndex, sourceAlertIndex, contentMatched = false) {
         let before;
         if (WeatherAlerts.#IsDebug()) before = WeatherAlerts.#WeatherAlertDebugSnapshot(appleAlert, appleAlertIndex);
         const sourceExpireTime = sourceAlert.expireTime === "9999-12-31T23:59:59Z" ? undefined : sourceAlert.expireTime;
@@ -131,7 +133,7 @@ export default class WeatherAlerts {
         WeatherAlerts.#FillTime(appleAlert, "expireTime", sourceExpireTime ?? sourceAlert.eventEndTime);
         WeatherAlerts.#FillTime(appleAlert, "issuedTime", sourceAlert.issuedTime ?? sourceAlert.effectiveTime);
         WeatherAlerts.#FillDescription(appleAlert, sourceAlert);
-        WeatherAlerts.#FillText(appleAlert, "source", sourceAlert.source);
+        WeatherAlerts.#FillSource(appleAlert, sourceAlert.source, contentMatched);
         WeatherAlerts.#FillEnum(appleAlert, "phenomenon", sourceAlert.phenomenon);
         WeatherAlerts.#FillText(appleAlert, "token", sourceAlert.token);
         WeatherAlerts.#FillResponses(appleAlert, sourceAlert);
@@ -154,6 +156,23 @@ export default class WeatherAlerts {
         if (String(appleAlert?.[key] ?? "").trim()) return;
         const value = String(sourceValue ?? "").trim();
         if (value) appleAlert[key] = value;
+    }
+
+    // 发布平台 / 数据源名称不是签发单位。
+    // Publication platforms and data providers are not the issuing office.
+    static #PlatformSources = new Set(["国家预警信息发布中心", "國家預警信息發布中心", "national early warning center", "qweather", "和风天气", "和風天氣", "彩云天气", "彩雲天氣", "colorfulclouds"]);
+
+    /**
+     * 填充签发单位：空值照常补齐；Apple 只给出发布平台名时，用内容匹配到的真实签发气象台替换。
+     * Fill the issuer: empty values are filled as usual; when Apple only names the publication platform,
+     * replace it with the actual issuing office from a content-matched source alert.
+     */
+    static #FillSource(appleAlert, sourceValue, contentMatched) {
+        const value = String(sourceValue ?? "").trim();
+        if (!value) return;
+        const current = String(appleAlert?.source ?? "").trim();
+        if (!current) appleAlert.source = value;
+        else if (contentMatched && WeatherAlerts.#PlatformSources.has(current.toLowerCase()) && !WeatherAlerts.#PlatformSources.has(value.toLowerCase())) appleAlert.source = value;
     }
 
     static #FillDescription(appleAlert, sourceAlert) {
