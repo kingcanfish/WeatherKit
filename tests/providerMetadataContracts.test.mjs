@@ -116,6 +116,80 @@ test("ColorfulClouds generates target-version weather fields before WK3 encoding
     }
 });
 
+test("ColorfulClouds keeps constant generic precipitation encodable and open-ended for WK3", async () => {
+    const original = colorfulMinutely.result.minutely;
+    try {
+        // 实测 v2.6 `unit=metric:v2` 返回：通用“降水”文案 + 0..100 百分比概率。
+        colorfulMinutely.result.minutely = {
+            description: "未来2小时有降水",
+            precipitation_2h: Array.from({ length: 120 }, () => 0.48),
+            probability: [30, 30, 30, 10],
+            status: "ok",
+        };
+        const v2 = await new ColorfulClouds(parameters, "token").Minutely();
+        const v3 = await new ColorfulClouds({ ...parameters, version: "v3" }, "token").Minutely();
+
+        for (const nextHour of [v2, v3]) {
+            assert.deepEqual(
+                [nextHour.minutes[0], nextHour.minutes[30], nextHour.minutes[60]].map(minute => minute.precipitationChance),
+                [30, 30, 30],
+            );
+            assert.ok(nextHour.minutes.every(minute => minute.condition === "DRIZZLE" && minute.summaryCondition === "RAIN" && !minute.clear));
+            assert.equal(nextHour.summary.length, 1);
+            assert.deepEqual(
+                nextHour.condition.map(condition => condition.forecastToken),
+                ["CONSTANT"],
+            );
+        }
+        // v2 空值必须写零；v3 的可选 endTime 必须省略，否则会被编码成 1970-01-01。
+        assert.equal(v2.summary[0].endTime, 0);
+        assert.equal(v2.condition[0].endTime, 0);
+        assert.equal(roundTrip("forecastNextHour", v2).condition[0].forecastToken, "CONSTANT");
+
+        assert.deepEqual(v3.summary[0].condition, ["RAIN"]);
+        const decoded = roundTripWK3("NextHourForecastData", v3);
+        assert.equal(decoded.minutes[0].precipitationChance, 30);
+        assert.deepEqual(decoded.summary[0].condition, ["RAIN"]);
+        assert.equal(decoded.condition[0].forecastToken, "CONSTANT");
+        assert.equal(Object.hasOwn(decoded.summary[0], "endTime"), false);
+        assert.equal(Object.hasOwn(decoded.condition[0], "endTime"), false);
+    } finally {
+        colorfulMinutely.result.minutely = original;
+    }
+});
+
+test("ColorfulClouds normalizes fractional and percentage minutely probabilities to 0..100", async () => {
+    const original = colorfulMinutely.result.minutely.probability;
+    try {
+        for (const [probability, expected] of [
+            [
+                [0.8, 0.25, 1, 0],
+                [80, 25, 100, 0],
+            ],
+            [
+                [30, 30, 30, 10],
+                [30, 30, 30, 10],
+            ],
+            [
+                [120, 50, 2, 0],
+                [100, 50, 2, 0],
+            ],
+        ]) {
+            colorfulMinutely.result.minutely.probability = probability;
+            colorfulMinutely.result.minutely.precipitation_2h = Array.from({ length: 120 }, () => 0.2);
+            const nextHour = await new ColorfulClouds({ ...parameters, version: "v3" }, "token").Minutely();
+            assert.deepEqual(
+                [0, 30, 60].map(index => nextHour.minutes[index].precipitationChance),
+                expected.slice(0, 3),
+                JSON.stringify(probability),
+            );
+        }
+    } finally {
+        colorfulMinutely.result.minutely.probability = original;
+        colorfulMinutely.result.minutely.precipitation_2h = [0.2, 0.3];
+    }
+});
+
 test("QWeather serializes provider updateTime as reportedTime in every forecast product", async () => {
     const provider = new QWeather(parameters, "token");
     const expected = Math.trunc(Date.parse(qWeatherHourly.updateTime) / 1000);

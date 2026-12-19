@@ -42,6 +42,9 @@ export default class ForecastNextHour {
             snow: "SNOW",
             雪: "SNOW",
             冰雹: "HAIL",
+            // 通用“降水”文案不含具体类型，排在最后兜底为雨（如彩云“未来2小时有降水”）。
+            降水: "RAIN",
+            precipitation: "RAIN",
         },
         Precipitation: {
             Level: {
@@ -92,14 +95,17 @@ export default class ForecastNextHour {
     // 根据描述文本猜测降水类型
     static PrecipitationType(sentence) {
         Console.info("☑️ PrecipitationType", `sentence: ${sentence}`);
-        const precipitationType = Object.entries(ForecastNextHour.#Configs.PrecipitationType).find(([key]) => sentence.includes(key))?.[1] ?? "CLEAR";
+        const normalizedSentence = `${sentence ?? ""}`.toLowerCase();
+        const precipitationType = Object.entries(ForecastNextHour.#Configs.PrecipitationType).find(([key]) => normalizedSentence.includes(key))?.[1] ?? "CLEAR";
         Console.info(`✅ PrecipitationType: ${precipitationType}`);
         return precipitationType;
     }
 
     static Minute(minutes = [], description = "", units = "mmph") {
         Console.info("☑️ Minute");
-        const precipitationType = ForecastNextHour.PrecipitationType(description);
+        const describedPrecipitationType = ForecastNextHour.PrecipitationType(description);
+        // 有降水强度的分钟不能写出 CLEAR / POSSIBLE_CLEAR，否则天气 App 会隐藏降水图；描述未指明类型时按雨处理。
+        const precipitationType = describedPrecipitationType === "CLEAR" ? "RAIN" : describedPrecipitationType;
         // refer: https://docs.caiyunapp.com/weather-api/v2/v2.6/tables/precip.html
 
         minutes = minutes.map((minute, i) => {
@@ -183,8 +189,8 @@ export default class ForecastNextHour {
     }
 
     /**
-     * 生成摘要列表；仅 condition 形态按目标协议版本分流：v2 标量字符串，v3 字符串数组（枚举向量），其余生成逻辑公共。
-     * Generate the summary list; only the condition shape switches by target protocol version: scalar string for v2, string array (enum vector) for v3. All other generation logic is shared.
+     * 生成摘要列表；condition 形态与末段 endTime 按目标协议版本分流：v2 标量字符串、endTime 写零，v3 字符串数组（枚举向量）、endTime 省略，其余生成逻辑公共。
+     * Generate the summary list; the condition shape and the final endTime switch by target protocol version: scalar string and zero endTime for v2, string array (enum vector) and omitted endTime for v3. All other generation logic is shared.
      * @param {Array} minutes - 分钟数组 / Minutes array.
      * @param {"v2"|"v3"} [version="v2"] - 目标协议版本 / Target protocol version.
      * @returns {Array} 摘要数组 / Summary array.
@@ -227,7 +233,16 @@ export default class ForecastNextHour {
                     Summary.clear = minute.clear;
                     break;
                 case Length - 1: // 最后一个
-                    Summary.endTime = 0; // ⚠️空值必须写零！
+                    // 末段没有结束时间：v2 空值必须写零；v3 的 endTime 是可选字段，写零会被编码成 1970-01-01，必须省略。
+                    switch (version) {
+                        case "v3":
+                            Summary.endTime = undefined;
+                            break;
+                        case "v2":
+                        default:
+                            Summary.endTime = 0; // ⚠️空值必须写零！
+                            break;
+                    }
                     //Summary.endCondition = minute.condition;
                     Summary.clear = minute.clear;
                     Console.debug(`Summaries[${i}]`, JSON.stringify({ ...minute, ...Summary }, null, 2));
@@ -273,9 +288,17 @@ export default class ForecastNextHour {
         return Summaries;
     }
 
-    static Condition(summaries = []) {
+    /**
+     * 生成条件列表；仅末段 endTime 按目标协议版本分流：v2 写零，v3 省略（可选字段，写零会被编码成 1970-01-01）。
+     * Generate the condition list; only the final endTime switches by target protocol version: zero for v2, omitted for v3 (optional field, a written zero decodes as 1970-01-01).
+     * @param {Array} summaries - 摘要数组 / Summary array.
+     * @param {"v2"|"v3"} [version="v2"] - 目标协议版本 / Target protocol version.
+     * @returns {Array} 条件数组 / Condition array.
+     */
+    static Condition(summaries = [], version = "v2") {
         Console.info("☑️ Condition");
         const Conditions = [];
+        const openEnd = version === "v3" ? {} : { endTime: 0 };
         if (!summaries.length) {
             Console.debug(`Conditions: ${JSON.stringify(Conditions, null, 2)}`);
             Console.info("✅ Condition");
@@ -306,7 +329,7 @@ export default class ForecastNextHour {
                         forecastToken: "CLEAR",
                         parameters: [],
                         startTime: current.startTime,
-                        endTime: 0,
+                        ...openEnd,
                     });
                 } else if (afterNext) {
                     Conditions.push({
@@ -337,7 +360,7 @@ export default class ForecastNextHour {
                     forecastToken: "CONSTANT",
                     parameters: [],
                     startTime: current.startTime,
-                    endTime: 0,
+                    ...openEnd,
                 });
             } else if (afterNext) {
                 Conditions.push({

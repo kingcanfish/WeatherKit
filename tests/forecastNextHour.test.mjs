@@ -255,6 +255,68 @@ test("Condition preserves empty output for missing or unsupported non-alternatin
     assert.deepEqual(ForecastNextHour.Condition(makeSummaries("RRC")), []);
 });
 
+test("PrecipitationType matches generic precipitation wording case-insensitively without overriding specific types", () => {
+    assert.equal(ForecastNextHour.PrecipitationType("未来2小时有降水"), "RAIN");
+    assert.equal(ForecastNextHour.PrecipitationType("Precipitation for the next two hours"), "RAIN");
+    assert.equal(ForecastNextHour.PrecipitationType("Rain will stop in 10 minutes"), "RAIN");
+    assert.equal(ForecastNextHour.PrecipitationType("Snow expected"), "SNOW");
+    assert.equal(ForecastNextHour.PrecipitationType("未来两小时降水以雪为主"), "SNOW");
+    assert.equal(ForecastNextHour.PrecipitationType("未来两小时有雨夹雪"), "SLEET");
+    assert.equal(ForecastNextHour.PrecipitationType("未来两小时天气晴朗"), "CLEAR");
+    assert.equal(ForecastNextHour.PrecipitationType(undefined), "CLEAR");
+});
+
+test("Minute never labels a wet minute CLEAR when the description names no precipitation type", () => {
+    const intensities = [0, 0.1, 1, 5, 20];
+    const minutes = ForecastNextHour.Minute(
+        intensities.map((precipitationIntensity, index) => ({ precipitationChance: 50, precipitationIntensity, startTime: BASE_TIME + index * 60 })),
+        "多云",
+    );
+
+    assert.deepEqual(
+        minutes.map(minute => [minute.condition, minute.summaryCondition, minute.clear]),
+        [
+            ["CLEAR", "CLEAR", true],
+            ["POSSIBLE_DRIZZLE", "RAIN", false],
+            ["DRIZZLE", "RAIN", false],
+            ["RAIN", "RAIN", false],
+            ["HEAVY_RAIN", "RAIN", false],
+        ],
+    );
+});
+
+test("Summary and Condition omit the open-ended endTime for v3 and keep zero for v2", () => {
+    const makeMinutes = pattern =>
+        Array.from({ length: 71 }, (_, index) => ({
+            precipitationChance: 100,
+            precipitationIntensity: pattern(index) ? 1 : 0,
+            startTime: BASE_TIME + index * 60,
+        }));
+
+    for (const pattern of [() => true, () => false, index => index >= 20, index => index < 20, index => index >= 10 && index < 30]) {
+        const v2Summaries = ForecastNextHour.Summary(ForecastNextHour.Minute(makeMinutes(pattern), "未来两小时有雨"), "v2");
+        const v3Summaries = ForecastNextHour.Summary(ForecastNextHour.Minute(makeMinutes(pattern), "未来两小时有雨"), "v3");
+        const v2Conditions = ForecastNextHour.Condition(v2Summaries, "v2");
+        const v3Conditions = ForecastNextHour.Condition(v3Summaries, "v3");
+
+        assert.equal(v2Summaries.at(-1).endTime, 0);
+        assert.equal(v2Conditions.at(-1).endTime, 0);
+        assert.equal(v3Summaries.at(-1).endTime, undefined);
+        assert.equal(Object.hasOwn(v3Conditions.at(-1), "endTime"), false);
+
+        // 非末段的结束时间两版一致，且除末段 endTime 外的条件内容不受版本影响。
+        assert.deepEqual(
+            v3Summaries.slice(0, -1).map(summary => summary.endTime),
+            v2Summaries.slice(0, -1).map(summary => summary.endTime),
+        );
+        assert.ok(v3Summaries.slice(0, -1).every(summary => summary.endTime > 0));
+        assert.deepEqual(
+            v3Conditions.map(condition => ({ ...condition, endTime: condition.endTime ?? 0 })),
+            v2Conditions,
+        );
+    }
+});
+
 function makeSummaries(pattern) {
     return [...pattern].map((symbol, index) => ({
         clear: symbol === "C",
