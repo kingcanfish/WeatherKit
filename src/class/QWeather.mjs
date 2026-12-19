@@ -1491,7 +1491,8 @@ export default class QWeather {
 
     /**
      * 从中文预警标题或正文开头提取签发单位，并去掉紧随其后的签发时间。
-     * 例：“上饶市气象台2026年12月19日08时33分变更大风蓝色预警信号” → “上饶市气象台”。
+     * 例：“上饶市气象台2026年12月19日08时33分变更大风蓝色预警信号” → “上饶市气象台”；
+     * “江西省自然资源厅与江西省气象局2026年12月15日17时27分联合发布…” → “江西省自然资源厅与江西省气象局”。
      * Extract the issuing office from a Chinese alert headline or message opening, dropping the trailing issue time.
      * @param {string} text 预警标题或正文 / Alert headline or message.
      * @returns {string} 签发单位；无法识别时为空串 / Issuing office, or an empty string when unrecognized.
@@ -1501,9 +1502,10 @@ export default class QWeather {
         const opening = String(text ?? "")
             .trim()
             .split(/[:：。；;，,\n]/)[0];
-        const match = opening.match(/^(.+?)(?:发布|更新|变更)/);
+        // 多部门会商类预警写作“A、B与C…联合发布”，“联合”不属于单位名。
+        const match = opening.match(/^(.+?)(?:联合)?(?:发布|更新|变更)/);
         if (!match?.[1]) return "";
-        return match[1].replace(/\s*\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\d{1,2}\s*[时時点點:：]\s*(?:\d{1,2}\s*分?)?)?\s*$/, "").trim();
+        return match[1].replace(/\s*(?:\d{4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\d{1,2}\s*[时時点點:：]\s*(?:\d{1,2}\s*分?)?)?\s*$/, "").trim();
     }
 
     static #ParseWeatherAlertPageHeadline(description) {
