@@ -524,6 +524,56 @@ test("localized event names allow complete provider headlines to replace generic
     assert.equal(appleAlerts[0].phenomenon, "Met");
 });
 
+test("QWeather HTML extracts the issuing office without its issue time for issued, updated and changed alerts", () => {
+    const page = events => `
+        <title>广信区 天气预警信息</title>
+        <h1 class="c-submenu__location">广信区</h1>
+        ${events
+            .map(
+                ([headline, message]) => `<div class="c-city-warning-events warning--yellow">
+            <h3>${headline}</h3>
+            <p>发布日期：2026-12-19T20:07+08:00</p>
+            <p class="warning-events__txt">${message}</p>
+        </div>`,
+            )
+            .join("")}
+        <div class="c-city-warning-around"></div>
+        <a class="data-source__txt">预警数据来源：国家预警信息发布中心</a>
+    `;
+    const roadIce = "广信区气象台2026年12月19日20时07分发布道路结冰黄色预警信号：预计未来12小时内，茶亭镇的部分地区可能出现道路结冰，请注意防范。";
+    const gale = "上饶市气象台2026年12月19日08时33分变更大风蓝色预警信号：预计未来24小时内，阵风可达7-8级，请注意防范。";
+    const cases = [
+        // 实测和风页面标题：签发单位后紧跟签发时间。
+        ["广信区气象台2026年12月19日20时07分发布道路结冰黄色预警信号。", roadIce, "广信区气象台"],
+        ["上饶市气象台2026年12月19日08时33分变更大风蓝色预警信号。", gale, "上饶市气象台"],
+        ["上饶市气象台更新大风蓝色预警", gale, "上饶市气象台"],
+        ["建邺区气象台发布暴雨黄色预警", "预计未来6小时有强降水。", "建邺区气象台"],
+        // 标题不含签发单位时从正文开头兜底。
+        ["大风蓝色预警", gale, "上饶市气象台"],
+        // 正文后文里的“发布”不是签发动作，回退到页面数据来源。
+        ["大风蓝色预警", "预计未来24小时阵风可达7-8级，气象部门将适时发布最新信息。", "国家预警信息发布中心"],
+    ];
+    const extracted = QWeather.ExtractWeatherAlertPage(page(cases));
+
+    assert.deepEqual(
+        extracted.alerts.map(alert => alert.source),
+        cases.map(([, , expected]) => expected),
+    );
+
+    const appleAlerts = [
+        { description: "道路结冰", phenomenon: "Other", source: "国家预警信息发布中心" },
+        { description: "大风", phenomenon: "Other", source: "国家预警信息发布中心" },
+    ];
+    WeatherAlerts.mergeAlerts(appleAlerts, extracted.alerts.slice(0, 2));
+    assert.deepEqual(
+        appleAlerts.map(alert => [alert.description, alert.source]),
+        [
+            ["道路结冰黄色预警", "广信区气象台"],
+            ["大风蓝色预警", "上饶市气象台"],
+        ],
+    );
+});
+
 test("content-matched alerts replace the publication platform with the issuing office", () => {
     const merge = (appleAlert, sourceAlert) => {
         const appleAlerts = [{ description: "暴雨", phenomenon: "Other", ...appleAlert }];

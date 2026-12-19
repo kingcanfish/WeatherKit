@@ -429,7 +429,8 @@ export default class QWeather {
             if ((!description && !message) || Number.isNaN(issueDate.getTime())) continue;
             const headline = description || message;
             const parsedHeadline = QWeather.#ParseWeatherAlertPageHeadline(headline);
-            const source = parsedHeadline.source || dataSource || "QWeather";
+            // 标题不含签发单位时，从正文开头（“XX气象台…发布/更新/变更…”）兜底提取。
+            const source = parsedHeadline.source || QWeather.#ParseWeatherAlertPageIssuer(message) || dataSource || "QWeather";
 
             const severitySource = `${start.className} ${description}`.toLowerCase();
             let severity = "unknown";
@@ -1488,10 +1489,30 @@ export default class QWeather {
         return match ? QWeather.#DecodeWeatherAlertPageHTML(match[1]) : fallback;
     }
 
+    /**
+     * 从中文预警标题或正文开头提取签发单位，并去掉紧随其后的签发时间。
+     * 例：“上饶市气象台2026年12月19日08时33分变更大风蓝色预警信号” → “上饶市气象台”。
+     * Extract the issuing office from a Chinese alert headline or message opening, dropping the trailing issue time.
+     * @param {string} text 预警标题或正文 / Alert headline or message.
+     * @returns {string} 签发单位；无法识别时为空串 / Issuing office, or an empty string when unrecognized.
+     */
+    static #ParseWeatherAlertPageIssuer(text) {
+        // 只看第一个分句，避免把正文里的“发布”误当成签发动作。
+        const opening = String(text ?? "")
+            .trim()
+            .split(/[:：。；;，,\n]/)[0];
+        const match = opening.match(/^(.+?)(?:发布|更新|变更)/);
+        if (!match?.[1]) return "";
+        return match[1].replace(/\s*\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\d{1,2}\s*[时時点點:：]\s*(?:\d{1,2}\s*分?)?)?\s*$/, "").trim();
+    }
+
     static #ParseWeatherAlertPageHeadline(description) {
         const title = String(description ?? "").trim();
         const chinese = title.match(/^(.+?)发布\s*[:：]?\s*(.+)$/);
-        if (chinese?.[1] && chinese?.[2]) return { eventName: chinese[2].trim(), source: chinese[1].trim() };
+        if (chinese?.[1] && chinese?.[2]) return { eventName: chinese[2].trim(), source: QWeather.#ParseWeatherAlertPageIssuer(title) || chinese[1].trim() };
+        // “更新/变更”类标题的事件名交由 WeatherAlerts 规范化，这里只补签发单位。
+        const issuer = QWeather.#ParseWeatherAlertPageIssuer(title);
+        if (issuer) return { eventName: title, source: issuer };
 
         const cap = title.match(/^(.+?)\s+issued\b[\s\S]*\s+by\s+(.+)$/i);
         if (cap?.[1] && cap?.[2]) return { eventName: cap[1].trim(), source: cap[2].trim() };
