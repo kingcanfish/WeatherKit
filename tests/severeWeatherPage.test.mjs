@@ -524,6 +524,25 @@ test("localized event names allow complete provider headlines to replace generic
     assert.equal(appleAlerts[0].phenomenon, "Met");
 });
 
+test("content-matched alerts replace the publication platform with the issuing office", () => {
+    const merge = (appleAlert, sourceAlert) => {
+        const appleAlerts = [{ description: "暴雨", phenomenon: "Other", ...appleAlert }];
+        WeatherAlerts.mergeAlerts(appleAlerts, [{ description: "深圳市气象台发布暴雨黄色预警", eventName: "暴雨黄色预警", guidelines: [], severity: "moderate", ...sourceAlert }]);
+        return appleAlerts[0].source;
+    };
+
+    for (const platform of ["国家预警信息发布中心", "國家預警信息發布中心", "National Early Warning Center", "QWeather", "和风天气"]) {
+        assert.equal(merge({ source: platform }, { source: "深圳市气象台" }), "深圳市气象台", platform);
+    }
+    // 空值照常补齐；已有具体签发单位、来源只有平台名或缺失时保持不变。
+    assert.equal(merge({}, { source: "深圳市气象台" }), "深圳市气象台");
+    assert.equal(merge({ source: "广东省气象台" }, { source: "深圳市气象台" }), "广东省气象台");
+    assert.equal(merge({ source: "国家预警信息发布中心" }, { source: "QWeather" }), "国家预警信息发布中心");
+    assert.equal(merge({ source: "国家预警信息发布中心" }, {}), "国家预警信息发布中心");
+    // 仅靠同序号兜底（内容不匹配）时不改写签发单位。
+    assert.equal(merge({ description: "大风", source: "国家预警信息发布中心" }, { description: "深圳市气象台发布高温橙色预警", eventName: "高温橙色预警", source: "深圳市气象台" }), "国家预警信息发布中心");
+});
+
 test("updated Chinese headlines replace generic FlatBuffer titles", () => {
     const appleAlerts = [
         { description: "雷雨大风", phenomenon: "Other" },

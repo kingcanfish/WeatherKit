@@ -445,7 +445,9 @@ test("response preserves the user-supplied QWeather Alert API path", async () =>
                 assert.equal(decoded.weatherAlerts.alerts[0].severity, "SEVERE", providerName);
                 assert.equal(decoded.weatherAlerts.alerts[0].significance, "UNKNOWN", providerName);
                 assert.equal(decoded.weatherAlerts.alerts[0].urgency, "UNKNOWN", providerName);
-                assert.equal(decoded.weatherAlerts.alerts[0].source, originalDecoded.weatherAlerts.alerts[0].source, providerName);
+                // Apple 只给出发布平台名时，替换为内容匹配到的真实签发气象台。
+                assert.equal(originalDecoded.weatherAlerts.alerts[0].source, "国家预警信息发布中心", providerName);
+                assert.equal(decoded.weatherAlerts.alerts[0].source, "南京市气象台", providerName);
                 assert.equal(decoded.weatherAlerts.alerts[0].issuedTime, originalDecoded.weatherAlerts.alerts[0].issuedTime, providerName);
             }
         }
@@ -555,7 +557,9 @@ test("response derives QWeather HTML alerts and the internal details URL from th
                 assert.equal(decoded.weatherAlerts.alerts[0].severity, "SEVERE", providerName);
                 assert.equal(decoded.weatherAlerts.alerts[0].significance, "UNKNOWN", providerName);
                 assert.equal(decoded.weatherAlerts.alerts[0].urgency, "UNKNOWN", providerName);
-                assert.equal(decoded.weatherAlerts.alerts[0].source, originalDecoded.weatherAlerts.alerts[0].source, providerName);
+                // Apple 只给出发布平台名时，替换为内容匹配到的真实签发气象台。
+                assert.equal(originalDecoded.weatherAlerts.alerts[0].source, "国家预警信息发布中心", providerName);
+                assert.equal(decoded.weatherAlerts.alerts[0].source, "建邺区气象台", providerName);
                 assert.equal(decoded.weatherAlerts.alerts[0].issuedTime, originalDecoded.weatherAlerts.alerts[0].issuedTime, providerName);
             }
         }
