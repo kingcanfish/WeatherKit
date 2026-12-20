@@ -1182,3 +1182,71 @@ test("the request scripts only intercept the exact WeatherAlert pathname", async
         assert.equal($response, undefined);
     }
 });
+
+test("source alerts without an Apple counterpart are appended only when requested", () => {
+    const issuedTime = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const sourceAlerts = () => [
+        { description: "杭州市余杭区气象台发布低温橙色预警", eventName: "低温橙色预警", guidelines: ["注意防寒保暖。"], issuedTime, message: "预计明天早晨最低气温将下降到-5℃以下。", severity: "severe", source: "杭州市余杭区气象台" },
+        { description: "杭州市余杭区气象台发布道路结冰黄色预警", eventName: "道路结冰黄色预警", guidelines: [], issuedTime, severity: "moderate", source: "杭州市余杭区气象台" },
+    ];
+    const appleAlert = () => ({
+        attributionUrl: "https://www.qweather.com/severe-weather/yuhang-101210106.html?from=AppleWeatherService",
+        countryCode: "CN",
+        description: "道路结冰",
+        detailsUrl: "https://www.qweather.com/severe-weather/yuhang-101210106.html?from=AppleWeatherService",
+        eventSource: "CN",
+        expireTime: 1_900_000_000,
+        id: "3c9fabb5-4d8e-3d1a-9579-bc3c5b050c1f",
+        issuedTime: 1_800_000_000,
+        phenomenon: "Other",
+        severity: "MODERATE",
+        source: "国家预警信息发布中心",
+    });
+
+    // 默认行为不变：不新增。
+    const untouched = [appleAlert()];
+    WeatherAlerts.mergeAlerts(untouched, sourceAlerts());
+    assert.equal(untouched.length, 1);
+
+    const appleAlerts = [appleAlert()];
+    WeatherAlerts.mergeAlerts(appleAlerts, sourceAlerts(), { append: true, identifier: "yuhang-101210106" });
+    assert.deepEqual(
+        appleAlerts.map(alert => [alert.description, alert.source]),
+        [
+            ["道路结冰黄色预警", "杭州市余杭区气象台"],
+            ["低温橙色预警", "杭州市余杭区气象台"],
+        ],
+    );
+    const appended = appleAlerts[1];
+    assert.equal(appended.severity, "SEVERE");
+    assert.equal(appended.importance, "HIGH");
+    assert.equal(appended.countryCode, "CN");
+    assert.equal(appended.detailsUrl, appleAlerts[0].detailsUrl);
+    assert.equal(appended.attributionUrl, appleAlerts[0].attributionUrl);
+    assert.equal(appended.issuedTime, Math.trunc(new Date(issuedTime).getTime() / 1000));
+    assert.ok(appended.expireTime > Date.now() / 1000);
+    assert.notEqual(appended.id, appleAlerts[0].id);
+    // 与详情页 Build 生成的 id 一致。
+    const details = WeatherAlerts.Build({ alerts: sourceAlerts(), areaName: "余杭区", source: "" }, { attributionUrl: "https://example.com", identifier: "yuhang-101210106", language: "zh-CN" });
+    assert.equal(appended.id, details[0].id);
+
+    // 再合并一次不会重复追加：已追加的条目能与来源匹配。
+    WeatherAlerts.mergeAlerts(appleAlerts, sourceAlerts(), { append: true, identifier: "yuhang-101210106" });
+    assert.equal(appleAlerts.length, 2);
+
+    // Apple 之后以简称同步到同一条预警时，不再追加。
+    const synced = [appleAlert(), { ...appleAlert(), description: "低温", id: "11111111-1111-3111-9111-111111111111" }];
+    WeatherAlerts.mergeAlerts(synced, sourceAlerts(), { append: true });
+    assert.equal(synced.length, 2);
+
+    // 已过期的来源预警不追加。
+    const expired = [appleAlert()];
+    WeatherAlerts.mergeAlerts(expired, [{ ...sourceAlerts()[0], expireTime: "2020-01-01T00:00:00Z" }, sourceAlerts()[1]], { append: true });
+    assert.equal(expired.length, 1);
+
+    // Apple 一条都没有时，用传入的上下文构造。
+    const empty = [];
+    WeatherAlerts.mergeAlerts(empty, sourceAlerts(), { append: true, attributionUrl: "https://a.example", detailsUrl: "https://d.example" });
+    assert.equal(empty.length, 2);
+    assert.equal(empty[0].detailsUrl, "https://d.example");
+});

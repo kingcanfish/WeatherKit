@@ -550,6 +550,36 @@ async function InjectForecastNextHour(forecastNextHour, Settings, enviroments) {
 }
 
 /**
+ * 从内部改写的预警详情链接取出 ids，供追加预警生成与详情页一致的 id。
+ * @param {string | undefined} detailsUrl - 预警详情链接
+ * @returns {string | undefined} 预警标识
+ */
+function decodeAlertIdentifier(detailsUrl) {
+    const ids = String(detailsUrl ?? "").match(/[?&]ids=([^&#]+)/)?.[1];
+    if (!ids) return undefined;
+    try {
+        return decodeURIComponent(ids);
+    } catch {
+        return ids;
+    }
+}
+
+/**
+ * 生成追加预警所需的上下文；仅在 Apple 一条预警都没有、无从沿用时才会用到其中的链接。
+ * @param {any} weatherAlerts - 预警集合数据对象
+ * @param {string | undefined} originalDetailsUrl - Apple 原始详情链接
+ * @returns {{append: boolean, identifier?: string, attributionUrl?: string, detailsUrl?: string}} 追加选项
+ */
+function appendAlertOptions(weatherAlerts, originalDetailsUrl) {
+    return {
+        append: true,
+        identifier: decodeAlertIdentifier(weatherAlerts.detailsUrl),
+        attributionUrl: weatherAlerts.metadata?.attributionUrl,
+        detailsUrl: originalDetailsUrl,
+    };
+}
+
+/**
  * 补全预警数据
  * @param {any} weatherAlerts - 预警集合数据对象
  * @param {import('./types').Settings} Settings - 设置对象
@@ -582,8 +612,10 @@ async function InjectWeatherAlerts(weatherAlerts, Settings, enviroments) {
     }
     if (newWeatherAlerts?.metadata) {
         weatherAlerts.metadata = { ...weatherAlerts?.metadata, ...newWeatherAlerts.metadata };
+        const originalDetailsUrl = weatherAlerts.detailsUrl;
         weatherAlerts.detailsUrl = newWeatherAlerts.detailsUrl ?? weatherAlerts.detailsUrl;
-        weatherAlerts.alerts = WeatherAlerts.mergeAlerts(weatherAlerts?.alerts, newWeatherAlerts?.alerts);
+        // 来源有而 Apple 还没同步到的预警一并追加，避免新发布的预警缺失。
+        weatherAlerts.alerts = WeatherAlerts.mergeAlerts(weatherAlerts?.alerts ?? [], newWeatherAlerts?.alerts, appendAlertOptions(weatherAlerts, originalDetailsUrl));
         weatherAlerts.metadata.providerLogo ||= providerNameToLogo(weatherAlerts.metadata.providerName);
     }
     Console.info("✅ InjectWeatherAlerts");

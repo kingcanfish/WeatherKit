@@ -93,15 +93,19 @@ export default class WeatherAlerts {
     /**
      * 将新的来源预警数组合并到原始 Apple 预警数组。
      * Merge new source alerts into the original Apple alert array.
-     * 来源完整标题优先；其他字段只补空值 / unknown，不改 url，也不新增 alert。
-     * Prefer the complete provider title; only fill empty / unknown values for other fields without changing URLs or adding alerts.
+     * 来源完整标题优先；其他字段只补空值 / unknown，不改 url。
+     * Prefer the complete provider title; only fill empty / unknown values for other fields without changing URLs.
+     * 默认不新增 alert；传入 options.append 时，把来源里没有对应 Apple 预警的记录追加到末尾（Apple 同步滞后时补齐）。
+     * Alerts are not added by default; with options.append, source alerts that no Apple alert matched are appended (covers Apple lagging behind).
      * @param {array} to - 原始 Apple 预警数组
      * @param {array} from - 新的来源预警数组
+     * @param {{append?: boolean, identifier?: string, attributionUrl?: string, detailsUrl?: string, countryCode?: string}} [options] - 追加选项
      * @returns {array} 原始 Apple 预警数组
      */
-    static mergeAlerts(to = [], from = []) {
+    static mergeAlerts(to = [], from = [], options = {}) {
         if (!Array.isArray(to) || !Array.isArray(from)) return to;
-        if (!to.length || !from.length) return to;
+        if (!from.length) return to;
+        if (!to.length && !options?.append) return to;
         WeatherAlerts.#LogMergeAlertsStart(to, from);
         const usedSourceAlertIndexes = new Set();
         for (let appleAlertIndex = 0; appleAlertIndex < to.length; appleAlertIndex++) {
@@ -117,8 +121,63 @@ export default class WeatherAlerts {
             const contentMatched = WeatherAlerts.#ScoreSourceAlert(appleAlert, from[sourceAlertIndex]) >= 30;
             WeatherAlerts.#FillAlert(appleAlert, from[sourceAlertIndex], appleAlertIndex, sourceAlertIndex, contentMatched);
         }
+        if (options?.append) WeatherAlerts.#AppendUnmatchedAlerts(to, from, usedSourceAlertIndexes, options);
 
         return to;
+    }
+
+    // 追加的预警没有来源过期时间时的兜底有效期。
+    // Fallback lifetime for appended alerts whose source has no expiry.
+    static #AppendedAlertLifetime = 24 * 60 * 60;
+
+    /**
+     * 把没有任何 Apple 预警对应的来源记录追加为新的 Apple 预警。
+     * Append source alerts that matched no Apple alert as new Apple alerts.
+     * 逐条的 url / 国家等上下文沿用已有 Apple 预警，保证与原生条目一致。
+     * Per-alert context (URLs, country) is copied from an existing Apple alert so appended entries look native.
+     */
+    static #AppendUnmatchedAlerts(to, from, usedSourceAlertIndexes, options) {
+        const template = to.find(alert => alert && typeof alert === "object");
+        const now = Math.trunc(Date.now() / 1000);
+        for (let sourceAlertIndex = 0; sourceAlertIndex < from.length; sourceAlertIndex++) {
+            if (usedSourceAlertIndexes.has(sourceAlertIndex)) continue;
+            const sourceAlert = from[sourceAlertIndex];
+            // 没有标题的记录无法展示，也无法与之后同步到的 Apple 预警去重。
+            if (!sourceAlert || !String(sourceAlert.description ?? sourceAlert.eventName ?? "").trim()) continue;
+            if (WeatherAlerts.#IsExpired(sourceAlert, now)) continue;
+            // 链接 / 国家等逐条上下文：有 Apple 预警时原样沿用（缺省的也保持缺省），否则用调用方给的集合级信息。
+            const context = template ?? { attributionUrl: options.attributionUrl, countryCode: options.countryCode, detailsUrl: options.detailsUrl, eventSource: options.countryCode };
+            const appleAlert = {
+                ...(context.attributionUrl != null ? { attributionUrl: context.attributionUrl } : {}),
+                certainty: "UNKNOWN",
+                ...(context.countryCode != null ? { countryCode: context.countryCode } : {}),
+                ...(context.detailsUrl != null ? { detailsUrl: context.detailsUrl } : {}),
+                ...(context.eventSource != null ? { eventSource: context.eventSource } : {}),
+                // 与 Build 生成详情时同一算法，详情页能对上同一条预警。
+                id: WeatherAlerts.#StableUUID(`${options.identifier ?? ""}:${sourceAlert.identifier ?? sourceAlertIndex}`),
+                importance: "UNKNOWN",
+                phenomenon: "Other",
+                responses: [],
+                severity: "UNKNOWN",
+                significance: "UNKNOWN",
+                urgency: "UNKNOWN",
+            };
+            const appleAlertIndex = to.length;
+            WeatherAlerts.#FillAlert(appleAlert, sourceAlert, appleAlertIndex, sourceAlertIndex, true);
+            if (!appleAlert.description) continue;
+            if (!appleAlert.issuedTime) appleAlert.issuedTime = now;
+            if (!appleAlert.effectiveTime) appleAlert.effectiveTime = appleAlert.issuedTime;
+            // 来源仍在展示即视为生效中，过期时间不能早于当前时间，否则客户端会把它当作已过期。
+            if (!appleAlert.expireTime) appleAlert.expireTime = Math.max(appleAlert.issuedTime + WeatherAlerts.#AppendedAlertLifetime, now + 60 * 60);
+            to.push(appleAlert);
+            if (WeatherAlerts.#IsDebug()) Console.debug("mergeAlerts", `appended sourceAlertIndex: ${sourceAlertIndex}`, `appleAlert: ${JSON.stringify(WeatherAlerts.#WeatherAlertDebugSnapshot(appleAlert, appleAlertIndex), null, 2)}`);
+        }
+    }
+
+    static #IsExpired(sourceAlert, now) {
+        if (sourceAlert.expireTime === "9999-12-31T23:59:59Z") return false;
+        const expireTime = WeatherAlerts.#ToUnixSeconds(sourceAlert.expireTime ?? sourceAlert.eventEndTime);
+        return expireTime !== undefined && expireTime > 0 && expireTime <= now;
     }
 
     static #FillAlert(appleAlert, sourceAlert, appleAlertIndex, sourceAlertIndex, contentMatched = false) {

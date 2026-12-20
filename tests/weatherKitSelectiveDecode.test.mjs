@@ -759,3 +759,60 @@ function captureConsole(run) {
         Console.warn = original.warn;
     }
 }
+
+test("response appends QWeather HTML alerts that the FlatBuffer collection does not contain yet", async () => {
+    const issued = new Date(Date.now() - 60 * 60 * 1000);
+    const extraAlert = `<div class="c-city-warning-events warning--orange">
+            <h3>建邺区气象台发布低温橙色预警信号。</h3>
+            <p>发布日期：${issued.toISOString()}</p>
+            <p class="warning-events__txt">预计明天早晨最低气温将下降到-5℃以下。</p>
+            <div class="warning-defense__txt"><p>1. 注意防寒保暖。</p></div>
+        </div>
+        `;
+    const html = qWeatherAlertHtml.replace('<div class="c-city-warning-events', `${extraAlert}<div class="c-city-warning-events`);
+    const originalArgument = globalThis.$argument;
+    const originalHttpClient = globalThis.$httpClient;
+    globalThis.$argument = {
+        API: { ColorfulClouds: { Token: "colorful-token" }, QWeather: { Host: "devapi.qweather.com", Token: "qweather-token" } },
+        DataSets: "weatherAlerts",
+        LogLevel: "OFF",
+        Storage: "Argument",
+        WeatherAlerts: { Provider: "QWeatherWeb" },
+    };
+    globalThis.$httpClient = {
+        get(resource, callback) {
+            callback(undefined, { headers: { "Content-Type": "text/html; charset=utf-8" }, status: 200 }, html);
+        },
+    };
+
+    try {
+        for (const handler of [Response, ResponseDev]) {
+            const originalBytes = createWeatherAlertRoot("国家预警信息发布中心");
+            const response = await runResponseHandler(
+                handler,
+                { headers: {}, url: "https://weatherkit.apple.com/api/v2/weather/zh-Hans-CN/31.23/121.47?timezone=Asia%2FShanghai&country=CN&dataSets=weatherAlerts" },
+                { bodyBytes: originalBytes, headers: { "Content-Type": "application/vnd.apple.flatbuffer" } },
+            );
+            const { alerts } = WeatherKit2.decode(new ByteBuffer(new Uint8Array(response.body)), ["weatherAlerts"]).weatherAlerts;
+
+            assert.deepEqual(
+                alerts.map(alert => alert.description),
+                ["高温橙色预警", "低温橙色预警"],
+            );
+            const [apple, appended] = alerts;
+            assert.equal(appended.source, "建邺区气象台");
+            assert.equal(appended.severity, "SEVERE");
+            assert.equal(appended.importance, "HIGH");
+            assert.equal(appended.countryCode, apple.countryCode);
+            assert.equal(appended.detailsUrl, apple.detailsUrl);
+            assert.equal(appended.attributionUrl, apple.attributionUrl);
+            assert.equal(appended.issuedTime, Math.trunc(issued.getTime() / 1000));
+            assert.ok(appended.expireTime > Date.now() / 1000);
+            assert.match(appended.id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+            assert.notEqual(appended.id, apple.id);
+        }
+    } finally {
+        globalThis.$argument = originalArgument;
+        globalThis.$httpClient = originalHttpClient;
+    }
+});

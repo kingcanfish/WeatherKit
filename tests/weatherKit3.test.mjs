@@ -421,3 +421,29 @@ test("WK3 writes multi-element UInt8 summary condition vectors", async t => {
     assert.deepEqual([summary.condition(0), summary.condition(1)], [2, 3]);
     assert.equal(weather.airQuality().index(), 175);
 });
+
+test("WK3 appends source alerts that Apple has not synced yet", async t => {
+    globalThis.$argument.DataSets = ["weatherAlerts"];
+    const issuedTime = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    t.mock.method(QWeather.prototype, "WeatherAlertWeb", async () => ({
+        metadata: { providerName: "和风天气", temporarilyUnavailable: false },
+        detailsUrl: "https://weatherkit.apple.com/alertDetails/index.html?ids=yuhang-101210106&lang=zh-CN&party=qweather",
+        alerts: [
+            { description: "杭州市余杭区气象台发布低温橙色预警", eventName: "低温橙色预警", guidelines: ["注意防寒保暖。"], issuedTime, severity: "severe", source: "杭州市余杭区气象台" },
+            { description: "中央气象台发布大风蓝色预警", source: "中央气象台", phenomenon: "大风", severity: "MINOR" },
+        ],
+    }));
+    const output = (await response(buildWK3([[9, buildWK3Alerts]]))).body;
+    const collection = WK3.Weather.getRootAsWeather(new ByteBuffer(output)).weatherAlerts();
+    assert.equal(collection.alertsLength(), 2);
+    assert.equal(collection.alerts(0).description(), "大风蓝色预警");
+    const appended = collection.alerts(1);
+    assert.equal(appended.description(), "低温橙色预警");
+    assert.equal(appended.source(), "杭州市余杭区气象台");
+    assert.equal(appended.issuedTime(), Math.trunc(new Date(issuedTime).getTime() / 1000));
+    assert.ok(appended.expireTime() > Date.now() / 1000);
+    assert.equal(appended.detailsUrl(), collection.alerts(0).detailsUrl());
+    const id = Array.from(appended.id().bytesArray());
+    assert.equal(id.length, 16);
+    assert.notDeepEqual(id, Array.from(collection.alerts(0).id().bytesArray()));
+});
