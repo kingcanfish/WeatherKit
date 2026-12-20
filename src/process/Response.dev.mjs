@@ -51,8 +51,17 @@ export async function Response($request, $response) {
             //Console.debug(`body: ${JSON.stringify(body)}`);
             //$response.body = M3U8.stringify(body);
             break;
-        case "text/xml":
         case "text/html":
+            if (url.hostname === "weatherkit.apple.com" && url.pathname === "/alertDetails/index.html") {
+                const html = declareAlertDetailsColorScheme($response.body);
+                if (html !== $response.body) {
+                    // 正文变长：移除旧长度；去掉 Last-Modified，之后不会再用 304 取回未处理的旧页面。
+                    for (const key of Object.keys($response.headers ?? {})) if (["content-length", "last-modified", "etag"].includes(key.toLowerCase())) delete $response.headers[key];
+                    $response.body = html;
+                }
+            }
+            break;
+        case "text/xml":
         case "text/plist":
         case "application/xml":
         case "application/plist":
@@ -562,6 +571,19 @@ function decodeAlertIdentifier(detailsUrl) {
     } catch {
         return ids;
     }
+}
+
+/**
+ * 在 Apple 预警详情页外壳里提前声明配色方案，避免深色模式下打开时先闪一下白底。
+ * 该页面的深色声明写在外部样式表里，样式表到达前网页视图按浅色白底绘制；
+ * 页面 CSP 为 default-src 'self'，内联样式会被拦截，所以只用 meta 声明。
+ * Declare the color scheme in Apple's alert details shell so dark mode does not flash white before the stylesheet arrives.
+ * @param {string | undefined} html - 预警详情页 HTML
+ * @returns {string | undefined} 处理后的 HTML
+ */
+function declareAlertDetailsColorScheme(html) {
+    if (typeof html !== "string" || /<meta[^>]+name=["']?color-scheme/i.test(html)) return html;
+    return html.replace(/<head(\s[^>]*)?>/i, match => `${match}<meta name="color-scheme" content="light dark">`);
 }
 
 /**

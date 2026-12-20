@@ -93,6 +93,11 @@ export async function Request($request) {
                 case "weatherkit.apple.com":
                     // 路径判断
                     switch (url.pathname) {
+                        case "/alertDetails/index.html":
+                            // 让服务器总是返回完整页面（而不是 304），响应脚本才能给它加上配色方案声明。
+                            delete $request?.headers?.["If-Modified-Since"];
+                            delete $request?.headers?.["if-modified-since"];
+                            break;
                         case "/api/v1/weatherAlerts": {
                             $response = await GetWeatherAlerts(url.searchParams.get("ids")?.trim(), parameters, Settings, $request.headers);
                             break;
