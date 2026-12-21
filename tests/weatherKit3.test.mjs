@@ -322,7 +322,7 @@ test("WK3 keeps an existing Apple nextHour product and never calls the provider,
     assert.equal(nextHour.minutesLength(), 1);
 });
 
-test("WK3 merges weather alerts in slot 9 and rewrites detailsUrl when changed", async t => {
+test("WK3 merges weather alerts in slot 9 and keeps the QWeather page as detailsUrl", async t => {
     t.mock.method(ColorfulClouds.prototype, "CurrentAirQuality", async () => structuredClone(replacement));
     t.mock.method(ColorfulClouds.prototype, "YesterdayAirQuality", async () => ({ ...structuredClone(replacement), index: 25, categoryIndex: 1 }));
     t.mock.method(ColorfulClouds.prototype, "Minutely", async () => structuredClone(nextHourReplacement));
@@ -340,7 +340,8 @@ test("WK3 merges weather alerts in slot 9 and rewrites detailsUrl when changed",
         )
     ).body;
     const collection = WK3.Weather.getRootAsWeather(new ByteBuffer(output)).weatherAlerts();
-    assert.equal(collection.detailsUrl(), "https://weatherkit.apple.com/api/v1/weatherAlerts?ids=101010100&lang=zh-CN");
+    // 数据取自和风预警页面时，点开预警仍跳到 Apple 原本给的和风页面 / keep Apple's QWeather page link
+    assert.equal(collection.detailsUrl(), "https://www.qweather.com/severe-weather/101010100.html?from=AppleWeatherService");
     const alert = collection.alerts(0);
     assert.equal(alert.description(), "大风蓝色预警"); // 来源标题规范化后与 Apple 一致 / normalized source title matches Apple's
     assert.equal(alert.source(), "中央气象台");
@@ -379,7 +380,7 @@ test("WK3 skips a failed AQ slot but still merges alerts", async t => {
     assert.equal(weather.airQuality().pollutants(0).pollutantType(), 231);
     assert.equal(weather.airQuality().index(), 60);
     // 预警正常合并 / Alerts merge proceeds
-    assert.equal(weather.weatherAlerts().detailsUrl(), "https://weatherkit.apple.com/api/v1/weatherAlerts?ids=101010100&lang=zh-CN");
+    assert.equal(weather.weatherAlerts().detailsUrl(), "https://www.qweather.com/severe-weather/101010100.html?from=AppleWeatherService");
     assert.equal(weather.weatherAlerts().alerts(0).source(), "中央气象台");
 });
 

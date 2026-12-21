@@ -570,13 +570,25 @@ function decodeAlertIdentifier(detailsUrl) {
  * @param {string | undefined} originalDetailsUrl - Apple 原始详情链接
  * @returns {{append: boolean, identifier?: string, attributionUrl?: string, detailsUrl?: string}} 追加选项
  */
-function appendAlertOptions(weatherAlerts, originalDetailsUrl) {
+function appendAlertOptions(weatherAlerts, originalDetailsUrl, sourceDetailsUrl) {
     return {
         append: true,
-        identifier: decodeAlertIdentifier(weatherAlerts.detailsUrl),
+        identifier: decodeAlertIdentifier(sourceDetailsUrl ?? weatherAlerts.detailsUrl),
         attributionUrl: weatherAlerts.metadata?.attributionUrl,
         detailsUrl: originalDetailsUrl,
     };
+}
+
+/**
+ * 选择点开预警后跳转的链接：数据取自 Apple 给出的和风天气预警页时保留该页面，否则使用数据源生成的详情页。
+ * @param {string | undefined} originalDetailsUrl - Apple 原始详情链接
+ * @param {string | undefined} sourceDetailsUrl - 数据源生成的详情链接
+ * @param {boolean} opensSourcePage - 数据是否取自和风预警页面本身
+ * @returns {string | undefined} 最终详情链接
+ */
+function selectAlertDetailsUrl(originalDetailsUrl, sourceDetailsUrl, opensSourcePage) {
+    if (opensSourcePage && QWeather.ParseWeatherAlertPageURL(originalDetailsUrl)) return originalDetailsUrl;
+    return sourceDetailsUrl ?? originalDetailsUrl;
 }
 
 /**
@@ -592,6 +604,8 @@ async function InjectWeatherAlerts(weatherAlerts, Settings, enviroments) {
     if (!weatherAlerts) return weatherAlerts;
     const isNationalWarningCenter = ["国家预警信息发布中心", "國家預警信息發布中心", "National Early Warning Center"].includes(weatherAlerts?.metadata?.providerName);
     let newWeatherAlerts;
+    // 数据来自和风预警页面本身时，点开预警直接跳到该页面。
+    let opensSourcePage = false;
     switch (Settings?.WeatherAlerts?.Provider) {
         case "WeatherKit": {
             break;
@@ -607,15 +621,16 @@ async function InjectWeatherAlerts(weatherAlerts, Settings, enviroments) {
         case "QWeatherWeb":
         default: {
             newWeatherAlerts = await enviroments.qWeather.WeatherAlertWeb(weatherAlerts?.detailsUrl);
+            opensSourcePage = true;
             break;
         }
     }
     if (newWeatherAlerts?.metadata) {
         weatherAlerts.metadata = { ...weatherAlerts?.metadata, ...newWeatherAlerts.metadata };
         const originalDetailsUrl = weatherAlerts.detailsUrl;
-        weatherAlerts.detailsUrl = newWeatherAlerts.detailsUrl ?? weatherAlerts.detailsUrl;
+        weatherAlerts.detailsUrl = selectAlertDetailsUrl(originalDetailsUrl, newWeatherAlerts.detailsUrl, opensSourcePage);
         // 来源有而 Apple 还没同步到的预警一并追加，避免新发布的预警缺失。
-        weatherAlerts.alerts = WeatherAlerts.mergeAlerts(weatherAlerts?.alerts ?? [], newWeatherAlerts?.alerts, appendAlertOptions(weatherAlerts, originalDetailsUrl));
+        weatherAlerts.alerts = WeatherAlerts.mergeAlerts(weatherAlerts?.alerts ?? [], newWeatherAlerts?.alerts, appendAlertOptions(weatherAlerts, originalDetailsUrl, newWeatherAlerts.detailsUrl));
         weatherAlerts.metadata.providerLogo ||= providerNameToLogo(weatherAlerts.metadata.providerName);
     }
     Console.info("✅ InjectWeatherAlerts");

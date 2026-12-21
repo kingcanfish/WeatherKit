@@ -502,8 +502,8 @@ test("response selects ColorfulClouds v2.6 alerts explicitly", async () => {
     }
 });
 
-test("response derives QWeather HTML alerts and the internal details URL from the FlatBuffer severe-weather URL", async () => {
-    const expectedDetailsUrl = "https://weatherkit.apple.com/alertDetails/index.html?ids=jian'an-101180407&lang=zh-CN&party=qweather";
+test("response derives QWeather HTML alerts from the FlatBuffer severe-weather URL and keeps it as the details URL", async () => {
+    const expectedDetailsUrl = "https://www.qweather.com/severe-weather/jian'an-101180407.html?from=AppleWeatherService";
     const expectedAttributionUrl = "https://www.qweather.com/severe-weather/jian'an-101180407.html?from=AppleWeatherService";
     const expectedOnsetTime = Math.trunc(new Date("2026-08-02T17:48:00+08:00").getTime() / 1000);
     const originalArgument = globalThis.$argument;
