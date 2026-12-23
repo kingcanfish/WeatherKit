@@ -7,7 +7,7 @@ export default class ForecastNextHour {
     Author = "iRingo";
 
     // iOS 27 hides NextHour data once its metadata is more than 15 minutes old.
-    static ExpirationInterval = 10 * 60;
+    static ExpirationInterval = 5 * 60;
 
     static #Configs = {
         Pollutants: {
