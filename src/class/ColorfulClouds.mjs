@@ -290,7 +290,10 @@ export default class ColorfulClouds {
                                 temporarilyUnavailable: false,
                                 sourceType: "MODELED",
                             };
-                            body.result.minutely.probability = body.result.minutely.probability.map(probability => Math.round(probability * 100));
+                            // 彩云的分钟级概率既可能是 0..1 小数，也可能已是 0..100 百分比；仅在全部 <= 1 时换算，并钳位到 0..100（WK3 为 byte）。
+                            const probabilities = body.result.minutely.probability ?? [];
+                            const probabilityScale = probabilities.every(probability => probability <= 1) ? 100 : 1;
+                            body.result.minutely.probability = probabilities.map(probability => Math.min(100, Math.max(0, Math.round(probability * probabilityScale))));
                             let minuteStemp = new Date(body?.server_time * 1000).setSeconds(0, 0);
                             minuteStemp = minuteStemp.valueOf() / 1000 - 60;
                             forecastNextHour = {

@@ -43,6 +43,9 @@ export default class ForecastNextHour {
             snow: "SNOW",
             雪: "SNOW",
             冰雹: "HAIL",
+            // 通用“降水”文案不含具体类型，排在最后兜底为雨（如彩云“未来2小时有降水”）。
+            降水: "RAIN",
+            precipitation: "RAIN",
         },
         Precipitation: {
             Level: {
@@ -93,14 +96,17 @@ export default class ForecastNextHour {
     // 根据描述文本猜测降水类型
     static PrecipitationType(sentence) {
         Console.info("☑️ PrecipitationType", `sentence: ${sentence}`);
-        const precipitationType = Object.entries(ForecastNextHour.#Configs.PrecipitationType).find(([key]) => sentence.includes(key))?.[1] ?? "CLEAR";
+        const normalizedSentence = `${sentence ?? ""}`.toLowerCase();
+        const precipitationType = Object.entries(ForecastNextHour.#Configs.PrecipitationType).find(([key]) => normalizedSentence.includes(key))?.[1] ?? "CLEAR";
         Console.info(`✅ PrecipitationType: ${precipitationType}`);
         return precipitationType;
     }
 
     static Minute(minutes = [], description = "", units = "mmph") {
         Console.info("☑️ Minute");
-        const precipitationType = ForecastNextHour.PrecipitationType(description);
+        const describedPrecipitationType = ForecastNextHour.PrecipitationType(description);
+        // 有降水强度的分钟不能写出 CLEAR / POSSIBLE_CLEAR，否则天气 App 会隐藏降水图；描述未指明类型时按雨处理。
+        const precipitationType = describedPrecipitationType === "CLEAR" ? "RAIN" : describedPrecipitationType;
         // refer: https://docs.caiyunapp.com/weather-api/v2/v2.6/tables/precip.html
 
         minutes = minutes.map((minute, i) => {

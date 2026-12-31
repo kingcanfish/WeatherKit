@@ -809,10 +809,7 @@ test("response appends QWeather HTML alerts that the FlatBuffer collection does 
 
     try {
         const originalBytes = createWeatherAlertRoot("国家预警信息发布中心");
-        const response = await runResponseHandler(
-            { headers: {}, url: "https://weatherkit.apple.com/api/v2/weather/zh-Hans-CN/31.23/121.47?timezone=Asia%2FShanghai&country=CN&dataSets=weatherAlerts" },
-            { bodyBytes: originalBytes, headers: { "Content-Type": "application/vnd.apple.flatbuffer" } },
-        );
+        const response = await runResponseHandler({ headers: {}, url: "https://weatherkit.apple.com/api/v2/weather/zh-Hans-CN/31.23/121.47?timezone=Asia%2FShanghai&country=CN&dataSets=weatherAlerts" }, { bodyBytes: originalBytes, headers: { "Content-Type": "application/vnd.apple.flatbuffer" } });
         const { alerts } = WeatherKit2.decode(new ByteBuffer(new Uint8Array(response.body)), ["weatherAlerts"]).weatherAlerts;
 
         assert.deepEqual(

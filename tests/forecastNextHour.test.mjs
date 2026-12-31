@@ -173,6 +173,36 @@ test("Condition preserves empty output for missing or unsupported non-alternatin
     assert.deepEqual(ForecastNextHour.Condition(makeSummaries("RRC"), "v2"), []);
 });
 
+test("PrecipitationType matches generic precipitation wording case-insensitively without overriding specific types", () => {
+    assert.equal(ForecastNextHour.PrecipitationType("未来2小时有降水"), "RAIN");
+    assert.equal(ForecastNextHour.PrecipitationType("Precipitation for the next two hours"), "RAIN");
+    assert.equal(ForecastNextHour.PrecipitationType("Rain will stop in 10 minutes"), "RAIN");
+    assert.equal(ForecastNextHour.PrecipitationType("Snow expected"), "SNOW");
+    assert.equal(ForecastNextHour.PrecipitationType("未来两小时降水以雪为主"), "SNOW");
+    assert.equal(ForecastNextHour.PrecipitationType("未来两小时有雨夹雪"), "SLEET");
+    assert.equal(ForecastNextHour.PrecipitationType("未来两小时天气晴朗"), "CLEAR");
+    assert.equal(ForecastNextHour.PrecipitationType(undefined), "CLEAR");
+});
+
+test("Minute never labels a wet minute CLEAR when the description names no precipitation type", () => {
+    const intensities = [0, 0.1, 1, 5, 20];
+    const minutes = ForecastNextHour.Minute(
+        intensities.map((precipitationIntensity, index) => ({ precipitationChance: 50, precipitationIntensity, startTime: BASE_TIME + index * 60 })),
+        "多云",
+    );
+
+    assert.deepEqual(
+        minutes.map(minute => [minute.condition, minute.summaryCondition, minute.clear]),
+        [
+            ["CLEAR", "CLEAR", true],
+            ["POSSIBLE_DRIZZLE", "RAIN", false],
+            ["DRIZZLE", "RAIN", false],
+            ["RAIN", "RAIN", false],
+            ["HEAVY_RAIN", "RAIN", false],
+        ],
+    );
+});
+
 function makeSummaries(pattern) {
     return [...pattern].map((symbol, index) => ({
         clear: symbol === "C",
